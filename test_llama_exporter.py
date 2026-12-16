@@ -54,6 +54,36 @@ class ModelDiscoveryTests(unittest.TestCase):
                 server.server_close()
 
 
+class MetricGroupingTests(unittest.TestCase):
+    def test_multiple_models_share_metadata_and_group_metric_families(self):
+        raw = ('# HELP requests Total requests\n# TYPE requests counter\nrequests 5\n'
+               '# HELP latency Latency\n# TYPE latency histogram\n'
+               'latency_bucket{le="1"} 3\nlatency_sum 2\nlatency_count 3\n')
+        with patch.object(llama_exporter, 'fetch_model_metrics', return_value=raw):
+            output = llama_exporter.fetch_all_metrics('http://localhost', 'key', ['a', 'b'], True, 1)
+        self.assertEqual(output.count('# HELP requests '), 1)
+        self.assertEqual(output.count('# TYPE latency '), 1)
+        self.assertLess(output.index('requests{model="b"}'), output.index('# HELP latency '))
+        self.assertLess(output.index('latency_count{model="a"}'), output.index('latency_count{model="b"}'))
+        self.assertIn('latency_bucket{le="1",model="b"} 3\n', output)
+
+    def test_conflicting_metadata_is_reported_as_scrape_failure(self):
+        responses = ['# HELP requests First\n# TYPE requests gauge\nrequests 1\n',
+                     '# HELP requests Second\n# TYPE requests gauge\nrequests 2\n']
+        with patch.object(llama_exporter, 'fetch_model_metrics', side_effect=responses), self.assertLogs(level='ERROR'):
+            output = llama_exporter.fetch_all_metrics('http://localhost', 'key', ['a', 'b'], True, 1)
+        self.assertEqual(output.count('# HELP requests '), 1)
+        self.assertIn('requests{model="a"} 1\n', output)
+        self.assertIn('requests{model="b"} 2\n', output)
+        self.assertIn('llama_exporter_scrape_success 0\n', output)
+
+    def test_groups_samples_without_metadata(self):
+        raw = 'first 1\nsecond 2\n'
+        with patch.object(llama_exporter, 'fetch_model_metrics', return_value=raw):
+            output = llama_exporter.fetch_all_metrics('http://localhost', 'key', ['a', 'b'], True, 1)
+        self.assertLess(output.index('first{model="b"}'), output.index('second{model="a"}'))
+
+
 class ScrapeStatusTests(unittest.TestCase):
     def test_discovery_failure_marks_scrape_unsuccessful(self):
         with patch.object(llama_exporter, 'list_models', side_effect=OSError('offline')), self.assertLogs(level='ERROR'):

@@ -38,9 +38,11 @@ Then point Prometheus at `http://<host>:9186/metrics`.
 
 `llama_exporter_online` indicates that the exporter is responding, not that
 llama-server is healthy. Monitor `llama_exporter_scrape_success` as well: it is
-`0` when model discovery or any model's metrics request fails, and `1` when all
-requests succeed (including when discovery returns no models). On partial
-failure, metrics from successful requests are still returned with HTTP 200.
+`0` when model discovery or any model's metrics request fails, or when models
+report conflicting HELP/TYPE metadata. It is `1` when all requests succeed and
+metadata is consistent (including when discovery returns no models). On partial
+failure, metrics from successful requests are still returned with HTTP 200. For
+conflicting metadata the first version is retained and the conflict is logged.
 
 ### Options
 

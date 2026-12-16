@@ -66,6 +66,53 @@ def add_model_label(text, model_id):
     return '\n'.join(out) + '\n'
 
 
+def group_model_metrics(chunks):
+    """Group samples by metric family and emit its metadata only once."""
+    metadata = {}
+    types = {}
+    samples = []
+    comments = []
+    consistent = True
+    for chunk in chunks:
+        for line in chunk.splitlines():
+            parts = line.split(None, 3)
+            if len(parts) >= 3 and parts[0] == '#' and parts[1] in ('HELP', 'TYPE'):
+                name = parts[2]
+                directives = metadata.setdefault(name, {})
+                if parts[1] in directives and directives[parts[1]] != line:
+                    logging.error('Conflicting %s for metric %s', parts[1], name)
+                    consistent = False
+                else:
+                    directives[parts[1]] = line
+                    if parts[1] == 'TYPE' and len(parts) == 4:
+                        types[name] = parts[3]
+            elif line.startswith('#'):
+                if line not in comments:
+                    comments.append(line)
+            elif line.strip():
+                samples.append(line)
+
+    aliases = {}
+    for name, kind in types.items():
+        suffixes = {'histogram': ('_bucket', '_sum', '_count'),
+                    'summary': ('_sum', '_count')}.get(kind, ())
+        for suffix in suffixes:
+            aliases[name + suffix] = name
+
+    families = {name: [] for name in metadata}
+    for line in samples:
+        name = line.split(None, 1)[0].split('{', 1)[0]
+        family = name if name in metadata else aliases.get(name, name)
+        families.setdefault(family, []).append(line)
+
+    result = comments[:]
+    for name, lines in families.items():
+        directives = metadata.get(name, {})
+        result.extend(directives[key] for key in ('HELP', 'TYPE') if key in directives)
+        result.extend(lines)
+    return ''.join(line + '\n' for line in result), consistent
+
+
 def fetch_all_metrics(base_url, api_key, models, only_loaded, timeout):
     """Fetch metrics for every model and join them into one blob.
 
@@ -89,13 +136,17 @@ def fetch_all_metrics(base_url, api_key, models, only_loaded, timeout):
 # TYPE llama_exporter_online gauge
 llama_exporter_online 1
 """]
+    model_chunks = []
     for model in models:
         try:
             raw = fetch_model_metrics(base_url, api_key, model, timeout=timeout)
-            chunks.append(add_model_label(raw, model))
+            model_chunks.append(add_model_label(raw, model))
         except Exception:
             logging.exception('Failed to fetch metrics for model=%s', model)
             scrape_success = False
+    grouped, consistent = group_model_metrics(model_chunks)
+    chunks.append(grouped)
+    scrape_success = scrape_success and consistent
     chunks.append('# HELP llama_exporter_scrape_success Whether the last scrape of llama-server succeeded.\n'
                   '# TYPE llama_exporter_scrape_success gauge\n'
                   'llama_exporter_scrape_success %d\n' % scrape_success)
