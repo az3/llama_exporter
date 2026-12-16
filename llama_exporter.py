@@ -4,6 +4,7 @@
 import argparse
 import json
 import logging
+import os
 import sys
 import urllib.parse
 import urllib.request
@@ -217,8 +218,8 @@ def build_arg_parser():
     )
     ap.add_argument(
         "--api-key",
-        default="NONE",
-        help="llama-server API key (default: NONE)",
+        default=os.environ.get("LLAMA_EXPORTER_API_KEY", "NONE"),
+        help="llama-server API key (default: LLAMA_EXPORTER_API_KEY or NONE)",
     )
     ap.add_argument(
         "--host",

@@ -1,9 +1,45 @@
 import unittest
+import os
 import threading
 import urllib.request
 from unittest.mock import patch
 
 import llama_exporter
+
+
+class ApiKeyEnvironmentTests(unittest.TestCase):
+    def test_api_key_is_read_from_environment(self):
+        with patch.dict(os.environ, {'LLAMA_EXPORTER_API_KEY': 'env-key'}), \
+             patch('sys.argv', ['llama_exporter.py']), \
+             patch.object(llama_exporter, 'run') as run:
+            llama_exporter.main()
+        self.assertEqual(run.call_args.kwargs['api_key'], 'env-key')
+
+    def test_command_line_key_takes_precedence(self):
+        with patch.dict(os.environ, {'LLAMA_EXPORTER_API_KEY': 'env-key'}):
+            args = llama_exporter.build_arg_parser().parse_args(['--api-key', 'cli-key'])
+        self.assertEqual(args.api_key, 'cli-key')
+
+    def test_missing_environment_key_keeps_original_default(self):
+        with patch.dict(os.environ, {}, clear=True):
+            args = llama_exporter.build_arg_parser().parse_args([])
+        self.assertEqual(args.api_key, 'NONE')
+
+    def test_empty_environment_key_is_not_replaced(self):
+        with patch.dict(os.environ, {'LLAMA_EXPORTER_API_KEY': ''}):
+            args = llama_exporter.build_arg_parser().parse_args([])
+        self.assertEqual(args.api_key, '')
+
+    def test_environment_key_is_used_for_upstream_requests(self):
+        with patch.dict(os.environ, {'LLAMA_EXPORTER_API_KEY': 'env-key'}), \
+             patch('urllib.request.urlopen') as urlopen:
+            response = urlopen.return_value.__enter__.return_value
+            response.read.side_effect = [b'{"data": []}', b'tokens 5\n']
+            key = llama_exporter.build_arg_parser().parse_args([]).api_key
+            llama_exporter.list_models('http://localhost', key, True, 1)
+            llama_exporter.fetch_model_metrics('http://localhost', key, 'model', 1)
+        for call in urlopen.call_args_list:
+            self.assertEqual(call.args[0].get_header('Authorization'), 'Bearer env-key')
 
 
 class ModelDiscoveryTests(unittest.TestCase):

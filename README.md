@@ -49,7 +49,7 @@ conflicting metadata the first version is retained and the conflict is logged.
 | Flag | Default | Description |
 |---|---|---|
 | `--url` | `http://127.0.0.1:9931` | llama-server base URL |
-| `--api-key` | `NONE` | Bearer token for llama-server auth |
+| `--api-key` | `$LLAMA_EXPORTER_API_KEY` or `NONE` | Bearer token for llama-server auth |
 | `--host` | `127.0.0.1` | Interface to listen on |
 | `--port` | `9186` | Port to listen on |
 | `--model` | *(auto)* | Restrict to a specific model ID (repeatable) |
@@ -60,6 +60,19 @@ conflicting metadata the first version is retained and the conflict is logged.
 Without explicit `--model` options, the model list is discovered on every
 scrape in both modes. `--no-only-loaded` also queries unloaded models, which may
 trigger model loads. With explicit `--model` options, discovery is skipped.
+
+The API key can be supplied through the `LLAMA_EXPORTER_API_KEY` environment
+variable instead of `--api-key`. An explicitly supplied `--api-key` takes
+precedence, including when it is empty; if the environment variable is set to
+an empty value, that empty value is used. If neither is set, the original
+default `NONE` is used.
+
+For systemd, one option is to set `EnvironmentFile=/etc/llama_exporter.env`
+in the service and put `LLAMA_EXPORTER_API_KEY=your-key` in that file. Remove
+`--api-key` from `ExecStart` so it does not override the environment. Restrict
+access to the file, for example by making it root-owned with mode `0600`.
+Environment variables are not a secret store and may still be exposed through
+system interfaces or to processes with sufficient privileges.
 
 ## Systemd deployment
 
