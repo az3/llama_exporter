@@ -36,6 +36,12 @@ llama_exporter.py \
 
 Then point Prometheus at `http://<host>:9186/metrics`.
 
+`llama_exporter_online` indicates that the exporter is responding, not that
+llama-server is healthy. Monitor `llama_exporter_scrape_success` as well: it is
+`0` when model discovery or any model's metrics request fails, and `1` when all
+requests succeed (including when discovery returns no models). On partial
+failure, metrics from successful requests are still returned with HTTP 200.
+
 ### Options
 
 | Flag | Default | Description |

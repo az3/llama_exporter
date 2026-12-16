@@ -74,6 +74,7 @@ def fetch_all_metrics(base_url, api_key, models, only_loaded, timeout):
     metrics are tagged with its own ``model="..."`` label, so the joined output
     keeps every metric separated by model name.
     """
+    scrape_success = True
     try:
         if models is None:
             if only_loaded:
@@ -81,6 +82,8 @@ def fetch_all_metrics(base_url, api_key, models, only_loaded, timeout):
             else:
                 models = list_models(base_url, api_key, only_loaded=False, timeout=timeout)
     except Exception:
+        logging.exception('Failed to discover models')
+        scrape_success = False
         models = []
     chunks = ["""# HELP llama_exporter_online exporter application online flag.
 # TYPE llama_exporter_online gauge
@@ -92,6 +95,10 @@ llama_exporter_online 1
             chunks.append(add_model_label(raw, model))
         except Exception:
             logging.exception('Failed to fetch metrics for model=%s', model)
+            scrape_success = False
+    chunks.append('# HELP llama_exporter_scrape_success Whether the last scrape of llama-server succeeded.\n'
+                  '# TYPE llama_exporter_scrape_success gauge\n'
+                  'llama_exporter_scrape_success %d\n' % scrape_success)
     return ''.join(chunks)
 
 
