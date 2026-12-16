@@ -134,11 +134,7 @@ class MyHttpServer(HTTPServer):
         self.models = models
         self.only_loaded = only_loaded
         self.timeout = timeout
-        if not only_loaded:
-            if not self.models:
-                self.models = list_models(self.base_url, self.api_key, only_loaded=False, timeout=self.timeout)
-                logging.info('Models: %s', self.models)
-        else:
+        if only_loaded:
             logging.info('Only loaded models will be displayed at each metrics query.')
 
 

@@ -1,7 +1,57 @@
 import unittest
+import threading
+import urllib.request
 from unittest.mock import patch
 
 import llama_exporter
+
+
+class ModelDiscoveryTests(unittest.TestCase):
+    def test_all_models_are_rediscovered_for_each_http_scrape(self):
+        with patch.object(llama_exporter, 'list_models', side_effect=[['first'], ['second']]) as discover, \
+             patch.object(llama_exporter, 'fetch_model_metrics', return_value='tokens 5\n'):
+            server = llama_exporter.MyHttpServer(('127.0.0.1', 0), 'http://localhost', 'key', None, False, 1)
+            thread = threading.Thread(target=server.serve_forever, daemon=True)
+            thread.start()
+            try:
+                self.assertEqual(discover.call_count, 0)
+                url = 'http://127.0.0.1:%d/metrics' % server.server_port
+                with urllib.request.urlopen(url) as response:
+                    first = response.read().decode()
+                with urllib.request.urlopen(url) as response:
+                    second = response.read().decode()
+                self.assertIn('tokens{model="first"}', first)
+                self.assertIn('tokens{model="second"}', second)
+                self.assertEqual(discover.call_count, 2)
+            finally:
+                server.shutdown()
+                thread.join()
+                server.server_close()
+
+    def test_discovery_failure_recovers_on_next_scrape(self):
+        with patch.object(llama_exporter, 'list_models', side_effect=[OSError('offline'), ['recovered']]), \
+             patch.object(llama_exporter, 'fetch_model_metrics', return_value='tokens 5\n'):
+            server = llama_exporter.MyHttpServer(('127.0.0.1', 0), 'http://localhost', 'key', None, False, 1)
+            try:
+                with self.assertLogs(level='ERROR'):
+                    failed = llama_exporter.fetch_all_metrics(server.base_url, server.api_key, server.models, server.only_loaded, server.timeout)
+                recovered = llama_exporter.fetch_all_metrics(server.base_url, server.api_key, server.models, server.only_loaded, server.timeout)
+                self.assertIn('llama_exporter_scrape_success 0\n', failed)
+                self.assertIn('llama_exporter_scrape_success 1\n', recovered)
+                self.assertIn('tokens{model="recovered"}', recovered)
+            finally:
+                server.server_close()
+
+    def test_explicit_models_do_not_trigger_discovery(self):
+        with patch.object(llama_exporter, 'list_models') as discover, \
+             patch.object(llama_exporter, 'fetch_model_metrics', return_value='tokens 5\n'):
+            server = llama_exporter.MyHttpServer(('127.0.0.1', 0), 'http://localhost', 'key', ['selected'], False, 1)
+            try:
+                output = llama_exporter.fetch_all_metrics(server.base_url, server.api_key, server.models, server.only_loaded, server.timeout)
+                self.assertIn('tokens{model="selected"}', output)
+                discover.assert_not_called()
+            finally:
+                server.server_close()
 
 
 class ScrapeStatusTests(unittest.TestCase):

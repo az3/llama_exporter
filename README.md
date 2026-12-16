@@ -55,6 +55,10 @@ failure, metrics from successful requests are still returned with HTTP 200.
 | `--no-only-loaded` | — | Scrape all models from `/v1/models` |
 | `--timeout` | `0.1` | Upstream request timeout in seconds |
 
+Without explicit `--model` options, the model list is discovered on every
+scrape in both modes. `--no-only-loaded` also queries unloaded models, which may
+trigger model loads. With explicit `--model` options, discovery is skipped.
+
 ## Systemd deployment
 
 A sample unit file is included. Edit the `ExecStart` line to match your setup:
