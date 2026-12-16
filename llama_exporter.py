@@ -44,7 +44,8 @@ def add_model_label(text, model_id):
     metrics from different models would otherwise collide. HELP/TYPE/comment
     lines are passed through untouched.
     """
-    label = 'model="%s"' % model_id
+    escaped_model = model_id.replace('\\', '\\\\').replace('\n', '\\n').replace('"', '\\"')
+    label = 'model="%s"' % escaped_model
     out = []
     for line in text.splitlines():
         if not line or line.startswith('#'):
@@ -60,7 +61,9 @@ def add_model_label(text, model_id):
         else:
             close = line.rfind('}')
             if close != -1:
-                out.append(line[:close] + ',' + label + '}' + line[close + 1:])
+                existing_labels = line[brace + 1:close].rstrip()
+                separator = ',' if existing_labels and not existing_labels.endswith(',') else ''
+                out.append(line[:close] + separator + label + '}' + line[close + 1:])
             else:
                 out.append(line)
     return '\n'.join(out) + '\n'

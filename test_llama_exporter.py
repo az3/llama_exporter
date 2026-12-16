@@ -54,6 +54,30 @@ class ModelDiscoveryTests(unittest.TestCase):
                 server.server_close()
 
 
+class ModelLabelTests(unittest.TestCase):
+    def test_escapes_special_characters_in_model_id(self):
+        model = 'model\\path"quoted\nnext'
+        result = llama_exporter.add_model_label('tokens 5\n', model)
+        self.assertEqual(result, 'tokens{model="model\\\\path\\"quoted\\nnext"} 5\n')
+
+    def test_empty_label_set_has_no_leading_comma(self):
+        result = llama_exporter.add_model_label('tokens{} 5\n', 'model')
+        self.assertEqual(result, 'tokens{model="model"} 5\n')
+
+    def test_existing_labels_and_trailing_comma_are_preserved(self):
+        raw = 'tokens{kind="a"} 1\ntokens{kind="b",} 2\ntokens{  } 3\n'
+        result = llama_exporter.add_model_label(raw, 'model')
+        self.assertEqual(result, 'tokens{kind="a",model="model"} 1\n'
+                                 'tokens{kind="b",model="model"} 2\n'
+                                 'tokens{  model="model"} 3\n')
+
+    def test_escaped_model_survives_complete_scrape(self):
+        with patch.object(llama_exporter, 'fetch_model_metrics', return_value='tokens 5\n'):
+            output = llama_exporter.fetch_all_metrics('http://localhost', 'key', ['a\\n"\nb'], True, 1)
+        self.assertIn('tokens{model="a\\\\n\\"\\nb"} 5\n', output)
+        self.assertIn('llama_exporter_scrape_success 1\n', output)
+
+
 class MetricGroupingTests(unittest.TestCase):
     def test_multiple_models_share_metadata_and_group_metric_families(self):
         raw = ('# HELP requests Total requests\n# TYPE requests counter\nrequests 5\n'
